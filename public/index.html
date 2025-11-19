@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Meme Coin Aggregator - WebSocket Demo</title>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: #0a0e27;
+            color: #e0e0e0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: #4a9eff;
+            margin-bottom: 20px;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+            display: inline-block;
+        }
+        .status.connected {
+            background: #2d5016;
+            color: #4ade80;
+        }
+        .status.disconnected {
+            background: #7f1d1d;
+            color: #f87171;
+        }
+        .controls {
+            margin-bottom: 20px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        button {
+            padding: 10px 20px;
+            background: #4a9eff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        button:hover {
+            background: #3a8eef;
+        }
+        button:disabled {
+            background: #555;
+            cursor: not-allowed;
+        }
+        input, select {
+            padding: 10px;
+            border: 1px solid #333;
+            border-radius: 5px;
+            background: #1a1f3a;
+            color: #e0e0e0;
+            font-size: 14px;
+        }
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .stat-card {
+            background: #1a1f3a;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #2a2f4a;
+        }
+        .stat-label {
+            font-size: 12px;
+            color: #888;
+            margin-bottom: 5px;
+        }
+        .stat-value {
+            font-size: 24px;
+            color: #4a9eff;
+            font-weight: bold;
+        }
+        .tokens-list {
+            display: grid;
+            gap: 10px;
+        }
+        .token-card {
+            background: #1a1f3a;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #2a2f4a;
+            display: grid;
+            grid-template-columns: 2fr 1fr 1fr 1fr 1fr;
+            gap: 15px;
+            align-items: center;
+        }
+        .token-card:hover {
+            border-color: #4a9eff;
+        }
+        .token-name {
+            font-weight: bold;
+            color: #4a9eff;
+        }
+        .token-ticker {
+            color: #888;
+            font-size: 12px;
+        }
+        .price {
+            color: #4ade80;
+        }
+        .price.negative {
+            color: #f87171;
+        }
+        .volume {
+            color: #e0e0e0;
+        }
+        .update-indicator {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #4ade80;
+            margin-left: 5px;
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .log {
+            background: #0f1419;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+            max-height: 200px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+        }
+        .log-entry {
+            margin-bottom: 5px;
+            color: #888;
+        }
+        .log-entry.error {
+            color: #f87171;
+        }
+        .log-entry.success {
+            color: #4ade80;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚀 Meme Coin Aggregator - Real-time Demo</h1>
+        
+        <div class="status disconnected" id="status">
+            Disconnected
+        </div>
+
+        <div class="controls">
+            <button id="connectBtn" onclick="connect()">Connect</button>
+            <button id="disconnectBtn" onclick="disconnect()" disabled>Disconnect</button>
+            <button onclick="applyFilters()">Apply Filters</button>
+            <input type="number" id="minVolume" placeholder="Min Volume" value="0">
+            <select id="protocol">
+                <option value="">All Protocols</option>
+                <option value="Raydium">Raydium</option>
+                <option value="Jupiter">Jupiter</option>
+            </select>
+        </div>
+
+        <div class="stats">
+            <div class="stat-card">
+                <div class="stat-label">Connected</div>
+                <div class="stat-value" id="connectedStat">-</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Total Tokens</div>
+                <div class="stat-value" id="totalTokens">0</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Updates Received</div>
+                <div class="stat-value" id="updatesCount">0</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Last Update</div>
+                <div class="stat-value" id="lastUpdate">-</div>
+            </div>
+        </div>
+
+        <div class="tokens-list" id="tokensList">
+            <p>Connecting to WebSocket...</p>
+        </div>
+
+        <div class="log" id="log">
+            <div class="log-entry">Ready to connect...</div>
+        </div>
+    </div>
+
+    <script>
+        let socket = null;
+        let updateCount = 0;
+        let tokens = [];
+
+        function log(message, type = '') {
+            const logDiv = document.getElementById('log');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logDiv.appendChild(entry);
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        function updateStatus(connected) {
+            const status = document.getElementById('status');
+            const connectBtn = document.getElementById('connectBtn');
+            const disconnectBtn = document.getElementById('disconnectBtn');
+            
+            if (connected) {
+                status.textContent = 'Connected';
+                status.className = 'status connected';
+                connectBtn.disabled = true;
+                disconnectBtn.disabled = false;
+            } else {
+                status.textContent = 'Disconnected';
+                status.className = 'status disconnected';
+                connectBtn.disabled = false;
+                disconnectBtn.disabled = true;
+            }
+        }
+
+        function connect() {
+            const wsUrl = window.location.origin.replace(/^http/, 'ws');
+            log(`Connecting to ${wsUrl}...`, 'success');
+            
+            socket = io(wsUrl);
+
+            socket.on('connect', () => {
+                log('Connected to WebSocket server', 'success');
+                updateStatus(true);
+                document.getElementById('connectedStat').textContent = 'Yes';
+            });
+
+            socket.on('disconnect', () => {
+                log('Disconnected from server', 'error');
+                updateStatus(false);
+                document.getElementById('connectedStat').textContent = 'No';
+            });
+
+            socket.on('tokens_initial', (data) => {
+                log(`Received initial data: ${data.tokens?.length || 0} tokens`, 'success');
+                tokens = data.tokens || [];
+                renderTokens(tokens);
+                document.getElementById('totalTokens').textContent = tokens.length;
+            });
+
+            socket.on('tokens_update', (data) => {
+                updateCount++;
+                log(`Update #${updateCount}: ${data.tokens?.length || 0} tokens`, 'success');
+                tokens = data.tokens || tokens;
+                renderTokens(tokens);
+                document.getElementById('updatesCount').textContent = updateCount;
+                document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString();
+            });
+
+            socket.on('error', (error) => {
+                log(`Error: ${error.message || JSON.stringify(error)}`, 'error');
+            });
+        }
+
+        function disconnect() {
+            if (socket) {
+                socket.disconnect();
+                socket = null;
+                log('Disconnected', 'error');
+                updateStatus(false);
+            }
+        }
+
+        function applyFilters() {
+            if (!socket || !socket.connected) {
+                log('Not connected to server', 'error');
+                return;
+            }
+
+            const filters = {
+                min_volume: parseFloat(document.getElementById('minVolume').value) || undefined,
+                protocol: document.getElementById('protocol').value || undefined,
+            };
+
+            log(`Applying filters: ${JSON.stringify(filters)}`, 'success');
+            socket.emit('apply_filters', filters);
+        }
+
+        function renderTokens(tokenList) {
+            const container = document.getElementById('tokensList');
+            
+            if (!tokenList || tokenList.length === 0) {
+                container.innerHTML = '<p>No tokens available</p>';
+                return;
+            }
+
+            container.innerHTML = tokenList.slice(0, 20).map(token => `
+                <div class="token-card">
+                    <div>
+                        <div class="token-name">${token.token_name || 'Unknown'}</div>
+                        <div class="token-ticker">${token.token_ticker || 'N/A'}</div>
+                    </div>
+                    <div class="price ${token.price_1hr_change < 0 ? 'negative' : ''}">
+                        ${token.price_sol ? token.price_sol.toFixed(8) : 'N/A'} SOL
+                        ${token.price_1hr_change ? `(${token.price_1hr_change > 0 ? '+' : ''}${token.price_1hr_change.toFixed(2)}%)` : ''}
+                    </div>
+                    <div class="volume">
+                        Vol: ${token.volume_sol ? token.volume_sol.toFixed(2) : '0'} SOL
+                    </div>
+                    <div>
+                        MCap: ${token.market_cap_sol ? token.market_cap_sol.toFixed(2) : '0'} SOL
+                    </div>
+                    <div>
+                        ${token.protocol || 'Unknown'}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Auto-connect on load
+        window.addEventListener('load', () => {
+            connect();
+        });
+    </script>
+</body>
+</html>
+
