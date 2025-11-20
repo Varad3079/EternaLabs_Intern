@@ -2,11 +2,21 @@ import request from 'supertest';
 import express from 'express';
 import cors from 'cors';
 import tokenRoutes from '../../routes/tokens';
+import { cacheService } from '../../services/cache';
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 app.use('/api/tokens', tokenRoutes);
+
+// Health check route (matching the main app)
+app.get('/health', (req, res) => {
+  res.json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    cache: cacheService.isAvailable() ? 'connected' : 'disconnected',
+  });
+});
 
 describe('API Integration Tests', () => {
   it('should return health check', async () => {

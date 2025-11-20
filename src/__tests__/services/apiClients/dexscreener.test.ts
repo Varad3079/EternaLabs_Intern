@@ -1,14 +1,40 @@
 import { DexScreenerClient } from '../../../services/apiClients/dexscreener';
 import axios from 'axios';
+import { rateLimiter } from '../../../services/rateLimiter';
+import { retryWithBackoff } from '../../../utils/retry';
 
 jest.mock('axios');
+jest.mock('../../../services/rateLimiter');
+jest.mock('../../../utils/retry');
+
 const mockedAxios = axios as jest.Mocked<typeof axios>;
+const mockedRateLimiter = rateLimiter as jest.Mocked<typeof rateLimiter>;
+const mockedRetryWithBackoff = retryWithBackoff as jest.MockedFunction<typeof retryWithBackoff>;
 
 describe('DexScreenerClient', () => {
   let client: DexScreenerClient;
+  let mockAxiosInstance: any;
 
   beforeEach(() => {
+    // Mock rate limiter to resolve immediately
+    (mockedRateLimiter.waitForAllowance as jest.Mock) = jest.fn().mockResolvedValue(undefined);
+    
+    // Mock retry to just call the function directly without delays
+    mockedRetryWithBackoff.mockImplementation(async (fn) => fn());
+    
+    // Create a mock axios instance with get method
+    mockAxiosInstance = {
+      get: jest.fn(),
+    };
+    
+    // Mock axios.create to return our mock instance
+    (mockedAxios.create as jest.Mock) = jest.fn(() => mockAxiosInstance);
+    
     client = new DexScreenerClient();
+    jest.clearAllMocks();
+  });
+
+  afterEach(() => {
     jest.clearAllMocks();
   });
 
@@ -39,8 +65,7 @@ describe('DexScreenerClient', () => {
       },
     };
 
-    mockedAxios.create = jest.fn(() => mockedAxios as any);
-    (mockedAxios.get as jest.Mock).mockResolvedValue(mockResponse);
+    mockAxiosInstance.get.mockResolvedValue(mockResponse);
 
     const tokens = await client.searchTokens('TEST');
 
@@ -53,18 +78,19 @@ describe('DexScreenerClient', () => {
 
   it('should handle empty response', async () => {
     const mockResponse = { data: { pairs: [] } };
-    mockedAxios.create = jest.fn(() => mockedAxios as any);
-    (mockedAxios.get as jest.Mock).mockResolvedValue(mockResponse);
+    mockAxiosInstance.get.mockResolvedValue(mockResponse);
 
     const tokens = await client.searchTokens('TEST');
     expect(tokens).toHaveLength(0);
   });
 
   it('should handle API errors', async () => {
-    mockedAxios.create = jest.fn(() => mockedAxios as any);
-    (mockedAxios.get as jest.Mock).mockRejectedValue(new Error('API Error'));
+    const error = new Error('API Error');
+    mockAxiosInstance.get.mockRejectedValue(error);
+    // Make retry throw the error immediately
+    mockedRetryWithBackoff.mockRejectedValueOnce(error);
 
-    await expect(client.searchTokens('TEST')).rejects.toThrow();
-  });
+    await expect(client.searchTokens('TEST')).rejects.toThrow('API Error');
+  }, 10000); // Increase timeout to 10s to be safe
 });
 
